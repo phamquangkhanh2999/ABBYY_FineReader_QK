@@ -3,14 +3,34 @@ import qdarktheme
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QFileDialog, QMessageBox, QTabWidget,
     QToolBar, QStatusBar, QLabel, QDockWidget, QMenu, QComboBox, QStackedWidget,
-    QPushButton, QTextEdit, QApplication
+    QPushButton, QTextEdit, QApplication, QProgressDialog
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer, QThread, Signal
 from PySide6.QtGui import QAction, QIcon
+from ui.document_info_panel import DocumentInfoPanel
+
+class WordConvertWorker(QThread):
+    finished = Signal(bool, str)
+    
+    def __init__(self, pdf_path, docx_path):
+        super().__init__()
+        self.pdf_path = pdf_path
+        self.docx_path = docx_path
+        
+    def run(self):
+        import pythoncom
+        pythoncom.CoInitialize() # Khởi tạo COM context cho Thread
+        from core.office_engine.word_converter import WordConverter
+        converter = WordConverter()
+        success = converter.convert_pdf_to_docx(self.pdf_path, self.docx_path)
+        pythoncom.CoUninitialize()
+        self.finished.emit(success, self.docx_path)
+
 from utils.logger import logger
 from config.features import FEATURES
 from ui.word_editor import WordEditorWorkspace
-from core.pdf_to_word_engine import PDFToWordEngine
+from core.document_engine.pdf_analyzer import PDFAnalyzer
+from core.word_engine.html_renderer import HTMLRenderer
 from ui.ocr_panel import OCRPanel
 from ui.thumbnail_panel import ThumbnailPanel
 from ui.scanner_dialog import ScannerDialog
@@ -233,9 +253,8 @@ class MainWindow(QMainWindow):
         self.right_tabs = QTabWidget()
         
         # Properties Tab
-        self.properties_panel = QTextEdit()
-        self.properties_panel.setReadOnly(True)
-        self.properties_panel.setPlaceholderText("Thông tin chi tiết sẽ hiển thị ở đây...")
+        from ui.document_info_panel import DocumentInfoPanel
+        self.properties_panel = DocumentInfoPanel()
         self.right_tabs.addTab(self.properties_panel, "Thông Tin File")
         
         if FEATURES.get("ocr", False):
@@ -297,7 +316,7 @@ class MainWindow(QMainWindow):
         
         # Word Editor Workspace (Center - Index 1)
         self.word_editor = WordEditorWorkspace()
-        
+        self.word_editor.request_edit_word.connect(self.on_save_docx)
         self.stacked_widget.addWidget(self.startup_widget)
         self.stacked_widget.addWidget(self.word_editor)
         
@@ -332,16 +351,22 @@ class MainWindow(QMainWindow):
         self.status.showMessage("Đang tải tài liệu...")
         
         if file_path.lower().endswith('.pdf'):
-            self.status.showMessage("Đang chuyển đổi PDF sang Word...")
+            self.current_pdf_path = file_path # Lưu lại path để dùng cho PerfectExporter
+            
+            self.status.showMessage("Đang tạo bản xem trước nháp...")
             QApplication.processEvents() # Cập nhật UI ngay lập tức
             
-            html_content = PDFToWordEngine.extract_html(file_path)
+            document = PDFAnalyzer.analyze_file(file_path)
+            html_content = HTMLRenderer.render(document)
             self.word_editor.set_html(html_content)
+            
+            # Cập nhật Properties Panel
+            self.properties_panel.update_info(document)
             
             self.stacked_widget.setCurrentIndex(1)
             self.editor_toolbar.show()
-            self.right_dock.hide() # Ẩn đi vì không dùng trong Word Mode
-            self.left_dock.hide()
+            self.right_dock.show() # Hiển thị lại Properties
+            self.left_dock.show() # Hiển thị Thumbnail
             
             self.status.showMessage("Chuyển đổi hoàn tất.")
         else:
@@ -349,18 +374,51 @@ class MainWindow(QMainWindow):
             pass
 
     def on_save_docx(self):
-        file_path, _ = QFileDialog.getSaveFileName(self, "Lưu file Word", "", "Word Document (*.docx)")
+        # Lấy lại đường dẫn file PDF ban đầu từ session hoặc biến tạm
+        # Ở đây ta dùng cách lưu trữ tạm thời file_path lúc on_open_pdf
+        if not hasattr(self, 'current_pdf_path') or not self.current_pdf_path:
+            QMessageBox.warning(self, "Cảnh báo", "Vui lòng mở một file PDF trước.")
+            return
+            
+        from core.office_engine.office_detector import check_word
+        if not check_word():
+            QMessageBox.critical(
+                self, "Lỗi", 
+                "Microsoft Word chưa được cài đặt hoặc không thể truy cập.\n\nVui lòng cài đặt Office 2013 trở lên để chỉnh sửa PDF như tài liệu Word."
+            )
+            return
+
+        file_path, _ = QFileDialog.getSaveFileName(self, "Lưu file Word (Giữ nguyên Layout)", "", "Word Document (*.docx)")
         if not file_path:
             return
             
-        from core.exporters.word_exporter import WordExporter
-        success = WordExporter.export_from_document(self.word_editor.get_document(), file_path)
+        self.status.showMessage("Đang yêu cầu Microsoft Word convert PDF. Vui lòng chờ...")
+        
+        # Hiển thị cửa sổ chờ (Progress Dialog)
+        from PySide6.QtWidgets import QProgressDialog
+        self.progress_dialog = QProgressDialog("Đang gọi Microsoft Word xử lý PDF.\nQuá trình này có thể mất vài phút với các file lớn hoặc phức tạp.\n\nVui lòng chờ trong giây lát...", None, 0, 0, self)
+        self.progress_dialog.setWindowTitle("Đang Convert sang Word...")
+        self.progress_dialog.setWindowModality(Qt.WindowModal)
+        self.progress_dialog.setCancelButton(None)
+        self.progress_dialog.setMinimumDuration(0)
+        self.progress_dialog.show()
+        
+        # Chạy logic Convert trên một Thread khác để không treo UI
+        self.worker = WordConvertWorker(self.current_pdf_path, file_path)
+        self.worker.finished.connect(self.on_convert_finished)
+        self.worker.start()
+
+    def on_convert_finished(self, success, file_path):
+        self.progress_dialog.close()
+        self.worker.deleteLater()
+        
         if success:
-            QMessageBox.information(self, "Thành công", f"Đã xuất file Word thành công:\n{file_path}")
-            self.status.showMessage("Xuất Word hoàn tất.")
+            self.status.showMessage("Convert Word hoàn tất.")
+            from core.office_engine.word_launcher import open_docx
+            open_docx(file_path)
         else:
-            QMessageBox.critical(self, "Lỗi", "Đã xảy ra lỗi khi xuất file Word.")
-            self.status.showMessage("Lỗi xuất Word.")
+            QMessageBox.critical(self, "Lỗi", "Đã xảy ra lỗi khi yêu cầu Microsoft Word xử lý file.")
+            self.status.showMessage("Lỗi convert Word.")
 
     def on_pdf_error(self, err_msg):
         self.status.showMessage("Lỗi mở PDF")
