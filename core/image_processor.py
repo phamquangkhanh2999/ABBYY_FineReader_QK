@@ -15,8 +15,8 @@ class ImageProcessor:
 
         img = ImageProcessor.resize(img)
         img = ImageProcessor.to_grayscale(img)
+        img = ImageProcessor.sharpen(img)
         img = ImageProcessor.deskew(img)
-        img = ImageProcessor.apply_threshold(img)
 
         # IMPORTANT: PaddleOCR v3.7.0 yêu cầu ảnh 3 channel. 
         # Cần chuyển ảnh 1 channel (sau threshold) về lại 3 channel giả (BGR).
@@ -55,6 +55,14 @@ class ImageProcessor:
         )
         logger.debug("ImageProcessor: Đã apply threshold")
         return thresh
+
+    @staticmethod
+    def sharpen(img: np.ndarray) -> np.ndarray:
+        """Làm nét ảnh để OCR dễ nhận diện hơn"""
+        gaussian = cv2.GaussianBlur(img, (0, 0), 2.0)
+        sharpened = cv2.addWeighted(img, 1.5, gaussian, -0.5, 0)
+        logger.debug("ImageProcessor: Đã làm nét ảnh (Sharpen)")
+        return sharpened
 
     @staticmethod
     def deskew(img: np.ndarray) -> np.ndarray:

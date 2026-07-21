@@ -50,9 +50,10 @@ pip install pyinstaller
 ```
 
 ### 2. Chạy lệnh Build
+Sử dụng file cấu hình `.spec` đã được tối ưu sẵn (ẩn cửa sổ console, đính kèm database, assets, và icon):
 ```powershell
-pyinstaller --noconfirm --onedir --windowed --name "OCR PDF Pro" main.py
+python -m PyInstaller "OCR PDF Pro.spec" --clean --noconfirm
 ```
 
 ### 3. Kết quả
-Thư mục `dist/OCR PDF Pro` sẽ được tạo ra. Bên trong chứa file `OCR PDF Pro.exe` đã được nhúng sẵn lõi AI. Bạn có thể chép thư mục này sang bất kỳ máy tính Windows nào khác để chạy.
+Thư mục `dist/OCR PDF Pro` sẽ được tạo ra. Bên trong chứa file `OCR PDF Pro.exe` đã được tối ưu cho bản thương mại. Bạn có thể chép thư mục này sang bất kỳ máy tính Windows nào khác để chạy.

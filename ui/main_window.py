@@ -3,9 +3,9 @@ import qdarktheme
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QFileDialog, QMessageBox, QTabWidget,
     QToolBar, QStatusBar, QLabel, QDockWidget, QMenu, QComboBox, QStackedWidget,
-    QPushButton, QTextEdit, QApplication, QProgressDialog
+    QPushButton, QTextEdit, QApplication, QProgressDialog, QFrame, QHBoxLayout
 )
-from PySide6.QtCore import Qt, QTimer, QThread, Signal
+from PySide6.QtCore import Qt, QTimer, QThread, Signal, QSize
 from PySide6.QtGui import QAction, QIcon
 from ui.document_info_panel import DocumentInfoPanel
 
@@ -58,7 +58,14 @@ class MainWindow(QMainWindow):
     def __init__(self, recovery_manager=None):
         super().__init__()
         self.recovery_manager = recovery_manager
-        self.setWindowTitle("OCR PDF Pro")
+        self.setWindowTitle("FineReader QK - Công Cụ Chuyển Đổi Tài Liệu")
+        
+        # Set Application Icon
+        import os
+        icon_path = os.path.join(os.path.dirname(__file__), "..", "assets", "app_icon.png")
+        if os.path.exists(icon_path):
+            self.setWindowIcon(QIcon(icon_path))
+            
         self.resize(1200, 800)
         
         self.current_theme = settings.get("theme", "light")
@@ -87,7 +94,15 @@ class MainWindow(QMainWindow):
             from PySide6.QtWidgets import QApplication
             app = QApplication.instance()
             if app:
-                app.setStyleSheet(qdarktheme.load_stylesheet(self.current_theme))
+                base_qss = qdarktheme.load_stylesheet(self.current_theme)
+                
+                # Chèn thêm QSS đè màu primary toàn app thành Cam Nâu
+                custom_qss = """
+                QProgressBar::chunk { background-color: #D97706; }
+                QTabBar::tab:selected { border-bottom: 2px solid #D97706; color: #D97706; }
+                QSlider::handle:horizontal { background: #D97706; }
+                """
+                app.setStyleSheet(base_qss + "\n" + custom_qss)
         except ImportError:
             pass
         logger.info(f"Theme applied: {self.current_theme}")
@@ -111,11 +126,15 @@ class MainWindow(QMainWindow):
 
     def create_actions(self):
         # File Actions
-        self.action_open = QAction("Mở (Open)", self)
-        self.action_open.setStatusTip("Mở một tài liệu")
-        self.action_open.triggered.connect(self.on_open_pdf)
+        self.action_open_pdf = QAction("📄 Mở PDF", self)
+        self.action_open_pdf.setStatusTip("Mở một tài liệu PDF")
+        self.action_open_pdf.triggered.connect(self.on_open_pdf_dialog)
         
-        self.action_exit = QAction("Thoát", self)
+        self.action_open_image = QAction("🖼️ Mở Ảnh", self)
+        self.action_open_image.setStatusTip("Mở một file ảnh (OCR)")
+        self.action_open_image.triggered.connect(self.on_open_image_dialog)
+        
+        self.action_exit = QAction("❌ Thoát", self)
         self.action_exit.triggered.connect(self.close)
 
         # Theme Actions
@@ -129,10 +148,10 @@ class MainWindow(QMainWindow):
         self.action_ocr = QAction("Chạy OCR", self)
         self.action_ocr.setStatusTip("Nhận diện văn bản từ ảnh")
         self.action_ocr.triggered.connect(self.on_ocr)
-        self.action_compare = QAction("So Sánh PDF", self)
+        self.action_compare = QAction("⚖️ So Sánh PDF", self)
         self.action_compare.setStatusTip("So sánh 2 tài liệu")
         self.action_compare.triggered.connect(self.on_compare)
-        self.action_export_word = QAction("Lưu thành Word (.docx)", self)
+        self.action_export_word = QAction("💾 Lưu thành Word (.docx)", self)
         self.action_export_word.triggered.connect(self.on_save_docx)
 
     def create_menus(self):
@@ -143,7 +162,8 @@ class MainWindow(QMainWindow):
         self.action_new_project = QAction("Dự Án Mới", self)
         file_menu.addAction(self.action_new_project)
         
-        file_menu.addAction(self.action_open)
+        file_menu.addAction(self.action_open_pdf)
+        file_menu.addAction(self.action_open_image)
         file_menu.addAction(self.action_export_word)
         
         self.recent_menu = file_menu.addMenu("Tài Liệu Gần Đây")
@@ -156,8 +176,9 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.action_toggle_theme)
 
         tools_menu = menubar.addMenu("Công Cụ")
-        tools_menu.addAction(self.action_scan)
-        tools_menu.addAction(self.action_ocr)
+        if FEATURES.get("ocr", False):
+            tools_menu.addAction(self.action_scan)
+            tools_menu.addAction(self.action_ocr)
         
         # --- Help Menu ---
         self.help_menu = QMenu("Trợ Giúp", self)
@@ -181,22 +202,43 @@ class MainWindow(QMainWindow):
 
     def create_toolbars(self):
         self.toolbar = QToolBar("Thanh Công Cụ Chính")
+        self.toolbar.setIconSize(QSize(32, 32))
+        self.toolbar.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.toolbar.setStyleSheet("""
+            QToolBar {
+                padding: 10px;
+                spacing: 15px;
+                border-bottom: 1px solid #E5E7EB;
+            }
+            QToolButton {
+                font-size: 14px;
+                font-weight: bold;
+                padding: 8px 16px;
+                border-radius: 8px;
+            }
+            QToolButton:hover {
+                background-color: rgba(217, 119, 6, 0.1);
+                color: #D97706;
+            }
+        """)
         self.addToolBar(self.toolbar)
         
-        self.toolbar.addAction(self.action_open)
+        self.toolbar.addAction(self.action_open_pdf)
+        self.toolbar.addAction(self.action_open_image)
         
-        self.action_save_pdf = QAction("Lưu PDF", self)
+        self.action_save_pdf = QAction("💾 Lưu PDF", self)
         self.action_save_pdf.triggered.connect(self.on_save_pdf)
         self.toolbar.addAction(self.action_save_pdf)
         
         if FEATURES.get("ocr", False):
             self.action_save_word = QAction("Lưu Word", self)
             self.action_save_word.triggered.connect(self.on_save_word)
-            self.toolbar.addAction(self.action_open)
+            self.toolbar.addAction(self.action_open_pdf)
         self.toolbar.addAction(self.action_export_word)
-        self.toolbar.addSeparator()
-        self.toolbar.addAction(self.action_scan)
-        self.toolbar.addAction(self.action_ocr)
+        if FEATURES.get("ocr", False):
+            self.toolbar.addSeparator()
+            self.toolbar.addAction(self.action_scan)
+            self.toolbar.addAction(self.action_ocr)
         
         if FEATURES.get("compare", False):
             self.toolbar.addAction(self.action_compare)
@@ -204,7 +246,7 @@ class MainWindow(QMainWindow):
         if FEATURES.get("ocr", False):
             self.toolbar.addSeparator()
             self.engine_selector = QComboBox()
-            self.engine_selector.addItems(["Auto", "PaddleOCR", "EasyOCR"])
+            self.engine_selector.addItems(["Auto", "RapidOCR", "PaddleOCR", "EasyOCR"])
             
             current_engine = settings.get("ocr_engine", "auto").capitalize()
             if current_engine.lower() == "paddle": current_engine = "PaddleOCR"
@@ -214,11 +256,11 @@ class MainWindow(QMainWindow):
             self.engine_selector.currentTextChanged.connect(
                 lambda text: settings.set("ocr_engine", text.lower().replace("paddleocr", "paddle"))
             )
-            self.toolbar.addWidget(QLabel(" Engine: "))
+            self.toolbar.addWidget(QLabel(" Bộ máy OCR: "))
             self.toolbar.addWidget(self.engine_selector)
 
             self.lang_selector = QComboBox()
-            self.lang_selector.addItems(["Vietnamese", "English"])
+            self.lang_selector.addItems(["Tiếng Việt", "Tiếng Anh"])
             self.toolbar.addWidget(QLabel(" Ngôn ngữ: "))
             self.toolbar.addWidget(self.lang_selector)
         
@@ -290,31 +332,135 @@ class MainWindow(QMainWindow):
     def create_central_widget(self):
         self.stacked_widget = QStackedWidget()
         
-        # Startup Screen (Index 0)
+        # --- Startup Screen (Index 0) ---
         self.startup_widget = QWidget()
-        startup_layout = QVBoxLayout(self.startup_widget)
-        startup_layout.setAlignment(Qt.AlignCenter)
+        self.startup_widget.setObjectName("startupWidget")
         
-        title_label = QLabel("OCR PDF Pro")
-        font = title_label.font()
-        font.setPointSize(24)
-        font.setBold(True)
-        title_label.setFont(font)
-        title_label.setAlignment(Qt.AlignCenter)
+        # Add stylesheet for the startup widget
+        self.startup_widget.setStyleSheet("""
+            QWidget#startupWidget {
+                background-color: #FFFFFF;
+            }
+            QLabel#appTitle {
+                font-size: 36px;
+                font-weight: 600;
+                color: #111827;
+                font-family: 'Segoe UI', Arial, sans-serif;
+                margin-top: 50px;
+            }
+            QLabel#appDesc {
+                font-size: 15px;
+                color: #6B7280;
+                margin-bottom: 50px;
+            }
+            QPushButton.actionBtn {
+                background-color: #FFFFFF;
+                border: 1px solid #D1D5DB;
+                border-radius: 6px;
+                padding: 16px 32px;
+                font-size: 15px;
+                font-weight: 600;
+                color: #374151;
+                min-width: 200px;
+            }
+            QPushButton.actionBtn:hover {
+                border-color: #D97706;
+                color: #D97706;
+                background-color: #FFFBEB;
+            }
+            QFrame#dropZone {
+                background-color: #F9FAFB;
+                border: 2px dashed #D1D5DB;
+                border-radius: 8px;
+                margin-top: 40px;
+            }
+            QFrame#dropZone:hover {
+                background-color: #FFFBEB;
+                border: 2px dashed #D97706;
+            }
+            QLabel#dropLabel {
+                font-size: 15px;
+                font-weight: 600;
+                color: #4B5563;
+            }
+            QLabel#dropSubLabel {
+                font-size: 13px;
+                color: #9CA3AF;
+            }
+        """)
         
-        open_btn = QPushButton("Open PDF")
-        open_btn.setFixedSize(200, 50)
-        open_btn.clicked.connect(self.on_open_pdf)
+        startup_main_layout = QVBoxLayout(self.startup_widget)
+        startup_main_layout.setAlignment(Qt.AlignCenter)
         
-        drag_label = QLabel("Drag PDF here")
-        drag_label.setAlignment(Qt.AlignCenter)
-        drag_label.setStyleSheet("color: gray; margin-top: 20px;")
+        # Center container
+        center_container = QFrame()
+        center_container.setFixedSize(700, 500)
+        center_layout = QVBoxLayout(center_container)
+        center_layout.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
         
-        startup_layout.addWidget(title_label)
-        startup_layout.addWidget(open_btn, 0, Qt.AlignHCenter)
-        startup_layout.addWidget(drag_label)
+        app_title = QLabel("HỆ THỐNG SỐ HÓA TÀI LIỆU")
+        app_title.setObjectName("appTitle")
+        app_title.setAlignment(Qt.AlignCenter)
         
-        # Word Editor Workspace (Center - Index 1)
+        app_desc = QLabel("Chuyển đổi hình ảnh và PDF thành văn bản có thể chỉnh sửa với độ chính xác cao.")
+        app_desc.setObjectName("appDesc")
+        app_desc.setAlignment(Qt.AlignCenter)
+        
+        center_layout.addWidget(app_title)
+        center_layout.addWidget(app_desc)
+        
+        # Action Buttons Layout (Horizontal)
+        btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(20)
+        btn_layout.setAlignment(Qt.AlignCenter)
+        
+        open_pdf_btn = QPushButton("Mở Tài Liệu PDF")
+        open_pdf_btn.setProperty("class", "actionBtn")
+        open_pdf_btn.setCursor(Qt.PointingHandCursor)
+        open_pdf_btn.clicked.connect(self.on_open_pdf_dialog)
+        
+        open_img_btn = QPushButton("Mở Hình Ảnh (OCR)")
+        open_img_btn.setProperty("class", "actionBtn")
+        open_img_btn.setCursor(Qt.PointingHandCursor)
+        open_img_btn.clicked.connect(self.on_open_image_dialog)
+        
+        btn_layout.addWidget(open_pdf_btn)
+        btn_layout.addWidget(open_img_btn)
+        
+        center_layout.addLayout(btn_layout)
+        
+        # Drop Zone
+        drop_zone = QFrame()
+        drop_zone.setObjectName("dropZone")
+        drop_zone.setFixedSize(600, 180)
+        drop_layout = QVBoxLayout(drop_zone)
+        drop_layout.setAlignment(Qt.AlignCenter)
+        
+        drop_label = QLabel("Kéo thả tài liệu vào khu vực này")
+        drop_label.setObjectName("dropLabel")
+        drop_label.setAlignment(Qt.AlignCenter)
+        
+        drop_sub = QLabel("Hỗ trợ các định dạng: PDF, PNG, JPG, JPEG")
+        drop_sub.setObjectName("dropSubLabel")
+        drop_sub.setAlignment(Qt.AlignCenter)
+        
+        drop_layout.addSpacing(20)
+        drop_layout.addWidget(drop_label)
+        drop_layout.addWidget(drop_sub)
+        drop_layout.addSpacing(20)
+        
+        center_layout.addWidget(drop_zone, 0, Qt.AlignHCenter)
+        
+        # Author Credit
+        author_label = QLabel("Bản quyền © Phạm Quang Khánh")
+        author_label.setStyleSheet("color: #9CA3AF; font-size: 13px; margin-top: 30px;")
+        author_label.setAlignment(Qt.AlignCenter)
+        
+        center_layout.addWidget(author_label)
+        
+        startup_main_layout.addWidget(center_container)
+        
+        # --- Word Editor Workspace (Center - Index 1) ---
         self.word_editor = WordEditorWorkspace()
         self.word_editor.request_edit_word.connect(self.on_save_docx)
         self.word_editor.text_editor.cursorPositionChanged.connect(self.update_properties_from_editor)
@@ -350,7 +496,7 @@ class MainWindow(QMainWindow):
     def create_status_bar(self):
         self.status = QStatusBar()
         self.setStatusBar(self.status)
-        self.status.showMessage("Ready")
+        self.status.showMessage("Sẵn sàng")
 
     def on_about(self):
         dialog = AboutDialog(self)
@@ -365,51 +511,96 @@ class MainWindow(QMainWindow):
             else:
                 QMessageBox.critical(self, "Lỗi", "Không thể xuất Diagnostic Package. Vui lòng kiểm tra quyền ghi.")
 
-    def on_open_pdf(self):
+    def on_open_pdf_dialog(self):
         file_path, _ = QFileDialog.getOpenFileName(
-            self, "Mở tài liệu", "", "PDF Files (*.pdf);;Images (*.png *.jpg *.jpeg *.bmp)"
+            self, "Mở tài liệu PDF", "", "PDF Files (*.pdf)"
         )
-        if not file_path:
-            return
+        if file_path:
+            self._process_open_file(file_path)
 
-        logger.info(f"Đang mở file: {file_path}")
-        self.status.showMessage("Đang tải tài liệu...")
+    def on_open_image_dialog(self):
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Mở ảnh để nhận diện", "", "Images (*.png *.jpg *.jpeg *.bmp)"
+        )
+        if file_path:
+            self._process_open_file(file_path)
+
+    def _process_open_file(self, file_path):
+        logger.info(f"Đang mở file (V2 Pipeline): {file_path}")
+        self.status.showMessage("Đang chạy V2 Pipeline...")
+        QApplication.processEvents()
+
+        # 1. Khởi tạo Pipeline & Session
+        from src_v2.project.session import ProjectSession
+        from src_v2.pipeline.runner import PipelineRunner
+        from src_v2.pipeline.stages.import_stage import ImportStage
+        from src_v2.pipeline.stages.recognition_stage import RecognitionStage
+        from src_v2.pipeline.stages.analysis_stage import AnalysisStage
+        from src_v2.pipeline.stages.layout_stage import LayoutStage
+        from src_v2.word_engine.html_renderer import HTMLRenderer
         
-        if file_path.lower().endswith('.pdf'):
-            self.current_pdf_path = file_path # Lưu lại path để dùng cho PerfectExporter
+        session = ProjectSession("Current_Project")
+        session.source_files = [file_path]
+        
+        runner = PipelineRunner()
+        runner.add_stage(ImportStage())
+        runner.add_stage(RecognitionStage())
+        runner.add_stage(AnalysisStage())
+        runner.add_stage(LayoutStage())
+        
+        # 2. Thực thi Pipeline
+        success = runner.execute(session)
+        
+        if success and session.document_model.word_document:
+            self.status.showMessage("Đang render văn bản (HTML)...")
+            QApplication.processEvents()
             
-            self.status.showMessage("Đang tạo bản xem trước nháp...")
-            QApplication.processEvents() # Cập nhật UI ngay lập tức
+            # 3. Render ra UI
+            html_content = HTMLRenderer().render(session.document_model.word_document)
+            self.word_editor.text_editor.setHtml(html_content)
             
-            document = PDFAnalyzer.analyze_file(file_path)
-            html_content = HTMLRenderer.render(document)
-            self.word_editor.set_html(html_content)
+            # Cập nhật Danh Sách Trang (Thumbnails)
+            self.thumbnail_panel.list_widget.clear()
+            if hasattr(session, "loaded_images") and session.loaded_images:
+                import cv2
+                from PySide6.QtGui import QImage, QPixmap
+                from PySide6.QtCore import Qt, QSize
+                from PySide6.QtWidgets import QListWidgetItem
+                from PySide6.QtGui import QIcon
+                
+                for i, img in enumerate(session.loaded_images):
+                    if img is not None:
+                        h, w, ch = img.shape
+                        bytes_per_line = ch * w
+                        img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+                        qimg = QImage(img_rgb.data, w, h, bytes_per_line, QImage.Format_RGB888)
+                        pixmap = QPixmap.fromImage(qimg)
+                        pixmap = pixmap.scaled(QSize(120, 160), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                        
+                        item = QListWidgetItem()
+                        item.setText(f"Trang {i+1}")
+                        item.setTextAlignment(Qt.AlignCenter)
+                        item.setIcon(QIcon(pixmap))
+                        item.setSizeHint(QSize(140, 200))
+                        self.thumbnail_panel.list_widget.addItem(item)
             
-            # Cập nhật Properties Panel
-            self.properties_panel.update_info(document)
+            # TODO: Cập nhật Thuộc tính sau này
             
             self.stacked_widget.setCurrentIndex(1)
-            
-            # Hide unnecessary UI elements when in Word editor mode
-            self.editor_toolbar.hide() 
-            self.action_scan.setVisible(False)
-            self.action_ocr.setVisible(False)
-            if hasattr(self, 'engine_selector'):
-                self.engine_selector.setVisible(False)
-            if hasattr(self, 'lang_selector'):
-                self.lang_selector.setVisible(False)
-                
-            self.right_dock.show() # Hiển thị lại Properties
-            self.left_dock.show() # Hiển thị Thumbnail
-            
-            self.status.showMessage("Chuyển đổi hoàn tất.")
+            self.editor_toolbar.hide()
+            self.right_dock.show()
+            self.left_dock.show()
+            self.status.showMessage("Chuyển đổi hoàn tất (V2).")
         else:
-            # Handle Image directly
-            pass
+            self.status.showMessage("Lỗi: Không thể chạy V2 Pipeline.")
+            QMessageBox.critical(self, "Lỗi Pipeline", "Quá trình xử lý tài liệu V2 thất bại.")
+            
+
 
     def on_save_docx(self):
-        if not hasattr(self, 'current_pdf_path') or not self.current_pdf_path:
-            QMessageBox.warning(self, "Cảnh báo", "Vui lòng mở một file PDF trước.")
+        current_path = getattr(self, 'current_pdf_path', getattr(self, 'current_image_path', None))
+        if not current_path:
+            QMessageBox.warning(self, "Cảnh báo", "Vui lòng mở một tài liệu trước.")
             return
 
         from ui.export_dialog import ExportDialog, ExportMode
@@ -444,7 +635,58 @@ class MainWindow(QMainWindow):
             self.progress_dialog.show()
             
             # Chạy logic Convert trên một Thread khác để không treo UI
-            self.worker = WordConvertWorker(self.current_pdf_path, file_path)
+            pdf_to_convert = getattr(self, 'current_pdf_path', None)
+            
+            if not pdf_to_convert:
+                # Nếu là ảnh, tạo nhanh 1 Searchable PDF tạm thời để Word convert
+                if getattr(self, 'current_image_path', None):
+                    import fitz
+                    import tempfile
+                    try:
+                        temp_pdf = os.path.join(tempfile.gettempdir(), "ocr_temp_layout.pdf")
+                        doc = fitz.open()
+                        # Xử lý ảnh
+                        img = fitz.Pixmap(self.current_image_path)
+                        
+                        # Giới hạn kích thước PDF để MS Word không bị lỗi "exceeds maximal page size" (Max của Word là 22 inches ~ 1584 points)
+                        max_pt = 1500.0
+                        scale = 1.0
+                        if img.width > max_pt or img.height > max_pt:
+                            scale = min(max_pt / img.width, max_pt / img.height)
+                            
+                        pdf_w = img.width * scale
+                        pdf_h = img.height * scale
+                        
+                        page = doc.new_page(width=pdf_w, height=pdf_h)
+                        page.insert_image(page.rect, filename=self.current_image_path)
+                        
+                        # Chèn chữ ẩn từ kết quả OCR để MS Word nhận dạng vị trí (Searchable PDF)
+                        if getattr(self, 'last_ocr_page', None):
+                            for block in self.last_ocr_page.blocks:
+                                x, y, w, h = block.bbox
+                                try:
+                                    # render_mode=3 là text vô hình (chỉ để select/copy)
+                                    fs = h if h > 0 else 12
+                                    # Scale tọa độ và font size
+                                    sx = x * scale
+                                    sy = y * scale
+                                    sfs = fs * scale
+                                    page.insert_text(fitz.Point(sx, sy + sfs * 0.8), block.text, fontsize=sfs, render_mode=3)
+                                except Exception:
+                                    pass
+                        doc.save(temp_pdf)
+                        doc.close()
+                        pdf_to_convert = temp_pdf
+                    except Exception as e:
+                        QMessageBox.critical(self, "Lỗi", f"Không thể tạo file PDF tạm để convert: {e}")
+                        self.progress_dialog.close()
+                        return
+                else:
+                    QMessageBox.warning(self, "Cảnh báo", "Không tìm thấy tệp để xuất.")
+                    self.progress_dialog.close()
+                    return
+                    
+            self.worker = WordConvertWorker(pdf_to_convert, file_path)
             self.worker.finished.connect(self.on_convert_finished)
             self.worker.start()
             
@@ -493,14 +735,17 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, "Lỗi PDF", f"Không thể mở PDF:\n{err_msg}")
         
     def on_annotation_drawn(self, page_num, qt_rect):
-        if not self.ann_manager:
+        if not hasattr(self, 'annotation_manager'):
+            return
+        if not hasattr(self, 'pdf_viewer'):
+            QMessageBox.information(self, "Thông báo", "Tính năng này đang được nâng cấp.")
             return
             
         # Chuyển đổi toạ độ từ Qt sang PDF
         scale = self.pdf_viewer.zoom_factor
         page_width, page_height = 595.0, 842.0 # Giả định A4 nếu không load từ doc
-        if self.ann_manager.doc and page_num < self.ann_manager.doc.page_count:
-            page = self.ann_manager.doc.load_page(page_num)
+        if self.annotation_manager.doc and page_num < self.annotation_manager.doc.page_count:
+            page = self.annotation_manager.doc.load_page(page_num)
             page_width, page_height = page.rect.width, page.rect.height
             
         pdf_rect = CoordinateConverter.qt_to_pdf(qt_rect, page_width, page_height, scale)
@@ -509,7 +754,7 @@ class MainWindow(QMainWindow):
         ann = Annotation(ann_type, page_num, pdf_rect)
         
         # Dùng Command Pattern
-        cmd = AddAnnotationCommand(self.ann_manager, ann)
+        cmd = AddAnnotationCommand(self.annotation_manager, ann)
         self.cmd_manager.execute(cmd)
         
         # Cập nhật UI
@@ -517,12 +762,13 @@ class MainWindow(QMainWindow):
         self.pdf_viewer.display_pdf() # Render lại để thấy annotation trên PDF
         
     def on_annotation_deleted(self, ann: Annotation):
-        cmd = DeleteAnnotationCommand(self.ann_manager, ann)
+        cmd = DeleteAnnotationCommand(self.annotation_manager, ann)
         self.cmd_manager.execute(cmd)
         self.ann_panel.remove_annotation(ann)
         self.pdf_viewer.display_pdf()
         
     def on_annotation_double_clicked(self, ann: Annotation):
+        if not hasattr(self, 'pdf_viewer'): return
         # Jump tới trang chứa annotation
         if self.pdf_viewer.current_page != ann.page_number:
             self.pdf_viewer.current_page = ann.page_number
@@ -620,7 +866,11 @@ class MainWindow(QMainWindow):
             )
         
     def on_save_pdf(self):
-        if not self.ann_manager or not self.pdf_viewer.engine.doc:
+        if not hasattr(self, 'pdf_viewer'):
+            QMessageBox.information(self, "Lưu PDF", "Tính năng lưu trực tiếp PDF đang được nâng cấp cho giao diện Editor mới. Vui lòng sử dụng tính năng 'Lưu Word' hoặc In ra PDF.")
+            return
+            
+        if not hasattr(self, 'annotation_manager') or not self.pdf_viewer.engine.doc:
             return
             
         # Lấy file đang mở giả lập path save
@@ -653,7 +903,7 @@ class MainWindow(QMainWindow):
             self.right_tabs.setCurrentWidget(self.ocr_panel)
             self.ocr_panel.set_loading(True, "Đang khởi tạo OCR Worker cho bản scan...")
             
-            lang = "vi" if self.lang_selector.currentText() == "Vietnamese" else "en"
+            lang = "vi" if self.lang_selector.currentText() == "Tiếng Việt" else "en"
             self.ocr_worker = OCRWorker(first_page.image_path, lang=lang)
             self.ocr_worker.progress.connect(lambda msg: self.ocr_panel.set_loading(True, msg))
             self.ocr_worker.finished.connect(self.on_ocr_finished)
@@ -672,7 +922,7 @@ class MainWindow(QMainWindow):
         self.ocr_panel.set_loading(True, "Đang khởi tạo OCR Worker...")
         
         # Khởi chạy OCR worker
-        lang = "vi" if self.lang_selector.currentText() == "Vietnamese" else "en"
+        lang = "vi" if self.lang_selector.currentText() == "Tiếng Việt" else "en"
         self.ocr_worker = OCRWorker(file_path, lang=lang)
         self.ocr_worker.progress.connect(lambda msg: self.ocr_panel.set_loading(True, msg))
         self.ocr_worker.finished.connect(self.on_ocr_finished)

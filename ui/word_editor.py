@@ -20,16 +20,16 @@ class WordEditorWorkspace(QWidget):
         self.btn_edit_word = QPushButton("Edit in Microsoft Word")
         self.btn_edit_word.setStyleSheet("""
             QPushButton {
-                background-color: #2b579a;
+                background-color: #D97706;
                 color: white;
                 padding: 10px;
                 font-size: 14px;
                 font-weight: bold;
                 border: none;
-                border-radius: 4px;
+                border-radius: 8px;
             }
             QPushButton:hover {
-                background-color: #366ac2;
+                background-color: #B45309;
             }
         """)
         self.btn_edit_word.clicked.connect(self.request_edit_word.emit)
@@ -40,10 +40,12 @@ class WordEditorWorkspace(QWidget):
         self.text_editor.setReadOnly(True) # Chuyển thành Preview
         self.text_editor.setStyleSheet("""
             QTextEdit {
-                background-color: #f5f5f5;
-                color: #333333;
-                padding: 20px;
-                border: none;
+                background-color: #FFFFFF;
+                color: #111827;
+                padding: 40px;
+                border: 1px solid #E5E7EB;
+                border-radius: 12px;
+                margin: 16px;
             }
         """)
         font = QFont("Arial", 11)
